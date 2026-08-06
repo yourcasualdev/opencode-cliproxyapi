@@ -2,8 +2,10 @@ import type { Config, Plugin, PluginModule, PluginOptions } from "@opencode-ai/p
 import {
   discoverModelProtocols,
   discoverModels,
+  filterModels,
   normalizeBaseURL,
   type CatalogModel,
+  type ModelFilter,
   type ModelProtocolCatalog,
 } from "./catalog.js"
 
@@ -21,6 +23,8 @@ type ConnectorOptions = {
   protocol?: "chat" | "responses"
   modelMetadataURL?: string | false
   discoveryTimeoutMs?: number
+  includeModels?: string[]
+  excludeModels?: string[]
 }
 
 type ProviderConfig = NonNullable<Config["provider"]>[string]
@@ -66,13 +70,25 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           })
         }
 
+        const modelFilter: ModelFilter = {
+          include: options.includeModels,
+          exclude: options.excludeModels,
+        }
+        const filteredCatalog = filterModels(catalog, modelFilter)
+        const filtering = Boolean(modelFilter.include || modelFilter.exclude)
+        if (filtering && filteredCatalog.length === 0) {
+          throw new Error(
+            `CLIProxyAPI model filter matched none of the ${catalog.length} discovered models; check includeModels/excludeModels`,
+          )
+        }
+
         addProvider(config, {
           providerID,
           providerName: options.providerName ?? DEFAULT_PROVIDER_NAME,
           baseURL,
           apiKey,
           protocol: options.protocol ?? "chat",
-          catalog,
+          catalog: filteredCatalog,
           protocolCatalog: protocolDiscovery.catalog,
         })
 
@@ -80,7 +96,9 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           body: {
             service: "opencode-cliproxyapi",
             level: "info",
-            message: `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}`,
+            message: filtering
+              ? `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}; ${filteredCatalog.length} exposed after filtering`
+              : `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}`,
           },
         })
       } catch (error) {
@@ -104,11 +122,13 @@ export default {
 export {
   discoverModelProtocols,
   discoverModels,
+  filterModels,
+  globToRegExp,
   normalizeBaseURL,
   parseCatalog,
   parseModelProtocolCatalog,
 } from "./catalog.js"
-export type { CatalogModel, ModelProtocolCatalog } from "./catalog.js"
+export type { CatalogModel, ModelFilter, ModelProtocolCatalog } from "./catalog.js"
 
 function addProvider(
   config: Config,
@@ -214,6 +234,8 @@ function readOptions(input?: PluginOptions): ConnectorOptions {
       typeof input.discoveryTimeoutMs === "number" && input.discoveryTimeoutMs > 0
         ? input.discoveryTimeoutMs
         : undefined,
+    includeModels: stringArrayOption(input.includeModels),
+    excludeModels: stringArrayOption(input.excludeModels),
   }
 }
 
@@ -236,6 +258,12 @@ function discoverProtocols(input: {
 
 function stringOption(value: unknown) {
   return typeof value === "string" && value.trim() !== "" ? value : undefined
+}
+
+function stringArrayOption(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+  return items.length > 0 ? items : undefined
 }
 
 function displayName(modelID: string) {

@@ -191,4 +191,113 @@ describe("CLIProxyAPIPlugin", () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  test("includeModels exposes only matching models", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({
+        data: [
+          { id: "claude-sonnet-4-6" },
+          { id: "claude-opus-4-2" },
+          { id: "gpt-5.6-terra" },
+        ],
+      })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          includeModels: ["claude-*"],
+        },
+      )
+      const config: Config = {}
+
+      await plugin.config?.(config)
+
+      const models = config.provider?.cliproxyapi?.models ?? {}
+      expect(Object.keys(models).sort()).toEqual(["claude-opus-4-2", "claude-sonnet-4-6"])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("excludeModels drops matching models and exclude wins over include", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({
+        data: [
+          { id: "claude-sonnet-4-6" },
+          { id: "claude-opus-4-2" },
+          { id: "gpt-5.6-terra" },
+          { id: "gemini-3.1-flash-image" },
+        ],
+      })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          includeModels: ["claude-*"],
+          excludeModels: ["claude-opus-*", "*-image"],
+        },
+      )
+      const config: Config = {}
+
+      await plugin.config?.(config)
+
+      expect(Object.keys(config.provider?.cliproxyapi?.models ?? {})).toEqual([
+        "claude-sonnet-4-6",
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("fails loudly when the filter matches no discovered models", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({ data: [{ id: "claude-sonnet-4-6" }] })
+
+    try {
+      const logs: unknown[] = []
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: {
+            app: {
+              log: async (input: unknown) => {
+                logs.push(input)
+                return {}
+              },
+            },
+          },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          includeModels: ["does-not-exist-*"],
+        },
+      )
+      const config: Config = {}
+
+      await expect(plugin.config?.(config)).rejects.toThrow("matched none of the 1 discovered")
+
+      expect(config.provider?.cliproxyapi).toBeUndefined()
+      expect(logs.at(-1)).toMatchObject({
+        body: {
+          level: "error",
+          message: expect.stringContaining("model filter matched none"),
+        },
+      })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })

@@ -114,9 +114,43 @@ The recommended configuration is the global plugin entry shown above:
 | `protocol` | `chat` | Default protocol: `chat` uses `/chat/completions`; `responses` uses `/responses`. Models marked as Anthropic-compatible by dynamic metadata override this per model. |
 | `modelMetadataURL` | `https://models.dev/api.json` | Dynamic model-level protocol metadata. Set to `false` to disable enrichment and use only the default protocol. |
 | `discoveryTimeoutMs` | `10000` | Startup model-discovery timeout |
+| `includeModels` | _(all)_ | Glob allowlist of discovered model IDs to expose (e.g. `["claude-*", "gpt-5.*"]`). When set, only matching models reach OpenCode. |
+| `excludeModels` | _(none)_ | Glob denylist of discovered model IDs to hide (e.g. `["*-image", "gpt-4-*"]`). Takes precedence over `includeModels`. |
 
 If model metadata cannot be reached, the plugin logs a warning and keeps the
 CLIProxyAPI-discovered models available with the configured default protocol.
+
+### Filtering discovered models
+
+When CLIProxyAPI exposes many models but you only want a subset in OpenCode,
+filter the discovered catalog with `includeModels` and `excludeModels`. Entries
+are glob patterns matched against the model IDs reported by CLIProxyAPI: `*`
+matches any run of characters, `?` matches a single character, and all other
+characters (including `.`) are matched literally.
+
+`includeModels` keeps only matching models; `excludeModels` drops matching
+models and takes precedence over `includeModels` when both match. Filtering
+happens after discovery, so the provider still talks to CLIProxyAPI normally.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    [
+      "opencode-cliproxyapi",
+      {
+        "baseURL": "http://your-server:8317",
+        "apiKey": "your-cli-proxy-api-key",
+        "includeModels": ["claude-*", "gpt-5.*"],
+        "excludeModels": ["*-image"]
+      }
+    ]
+  ]
+}
+```
+
+If a filter would remove every discovered model, the plugin fails loudly at
+startup with an error so the misconfiguration is not silently ignored.
 
 ### Optional environment variables
 

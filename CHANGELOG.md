@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `includeModels` and `excludeModels` plugin options to filter the discovered
+  CLIProxyAPI catalog so only a subset of models is exposed to OpenCode.
+  Entries are glob patterns; `excludeModels` takes precedence over
+  `includeModels`. Filtering to zero models fails loudly at startup.
+
 ## [0.1.2] - 2026-07-28
 
 ### Fixed

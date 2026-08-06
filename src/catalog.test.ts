@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import {
   discoverModelProtocols,
   discoverModels,
+  filterModels,
+  globToRegExp,
   normalizeBaseURL,
   parseCatalog,
   parseModelProtocolCatalog,
@@ -135,5 +137,71 @@ describe("discoverModelProtocols", () => {
         },
       },
     })
+  })
+})
+
+describe("globToRegExp", () => {
+  test.each([
+    ["claude-sonnet-4-6", "claude-sonnet-4-6", true],
+    ["claude-sonnet-4-6", "claude-sonnet-4-7", false],
+    ["claude-*", "claude-sonnet-4-6", true],
+    ["claude-*", "gpt-5.6-terra", false],
+    ["*-image", "gemini-3.1-flash-image", true],
+    ["gpt-5.?-*", "gpt-5.6-terra", true],
+    ["gpt-5.?-*", "gpt-5.50-terra", false],
+    ["gpt-5.*", "gpt-5.6-terra", true],
+  ])("pattern %s against %s => %s", (pattern, value, expected) => {
+    expect(globToRegExp(pattern).test(value)).toBe(expected)
+  })
+
+  test("escapes regex metacharacters literally", () => {
+    expect(globToRegExp("a.b+c").test("a.b+c")).toBe(true)
+    expect(globToRegExp("a.b+c").test("axbxc")).toBe(false)
+  })
+})
+
+describe("filterModels", () => {
+  const models = [
+    { id: "claude-sonnet-4-6", ownedBy: "anthropic" },
+    { id: "claude-opus-4-2", ownedBy: "anthropic" },
+    { id: "gpt-5.6-terra" },
+    { id: "gpt-5.6-mini" },
+    { id: "gemini-3.1-flash-image" },
+  ]
+
+  test("returns the catalog unchanged when no filter is provided", () => {
+    expect(filterModels(models, {})).toBe(models)
+    expect(filterModels(models, { include: [], exclude: [] })).toBe(models)
+  })
+
+  test("include keeps only matching models and preserves metadata", () => {
+    expect(filterModels(models, { include: ["claude-*"] })).toEqual([
+      { id: "claude-sonnet-4-6", ownedBy: "anthropic" },
+      { id: "claude-opus-4-2", ownedBy: "anthropic" },
+    ])
+  })
+
+  test("exclude removes matching models", () => {
+    expect(filterModels(models, { exclude: ["*-image", "gpt-5.6-mini"] })).toEqual([
+      { id: "claude-sonnet-4-6", ownedBy: "anthropic" },
+      { id: "claude-opus-4-2", ownedBy: "anthropic" },
+      { id: "gpt-5.6-terra" },
+    ])
+  })
+
+  test("exclude wins when a model matches both include and exclude", () => {
+    expect(
+      filterModels(models, { include: ["claude-*"], exclude: ["claude-opus-*"] }),
+    ).toEqual([{ id: "claude-sonnet-4-6", ownedBy: "anthropic" }])
+  })
+
+  test("ignores empty or whitespace-only filter entries", () => {
+    expect(filterModels(models, { include: ["", "  ", "gpt-5.6-terra"] })).toEqual([
+      { id: "gpt-5.6-terra" },
+    ])
+  })
+
+  test("returns an empty array when nothing matches", () => {
+    expect(filterModels(models, { include: ["does-not-exist"] })).toEqual([])
   })
 })
