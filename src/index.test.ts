@@ -261,6 +261,45 @@ describe("CLIProxyAPIPlugin", () => {
     }
   })
 
+  test("filtering drops existing overrides for excluded models but keeps included ones", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({
+        data: [{ id: "claude-sonnet-4-6" }, { id: "gpt-5.6-terra" }],
+      })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          includeModels: ["claude-*"],
+        },
+      )
+      const config: Config = {
+        provider: {
+          cliproxyapi: {
+            models: {
+              "gpt-5.6-terra": { name: "My Terra" },
+              "claude-sonnet-4-6": { name: "My Claude" },
+            },
+          },
+        },
+      }
+
+      await plugin.config?.(config)
+
+      const models = config.provider?.cliproxyapi?.models ?? {}
+      expect(Object.keys(models).sort()).toEqual(["claude-sonnet-4-6"])
+      expect(models["claude-sonnet-4-6"]?.name).toBe("My Claude")
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   test("fails loudly when the filter matches no discovered models", async () => {
     const originalFetch = globalThis.fetch
     globalThis.fetch = async () =>

@@ -90,6 +90,9 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           protocol: options.protocol ?? "chat",
           catalog: filteredCatalog,
           protocolCatalog: protocolDiscovery.catalog,
+          allowedModelIDs: filtering
+            ? new Set(filteredCatalog.map((model) => model.id))
+            : undefined,
         })
 
         await client.app.log({
@@ -140,6 +143,7 @@ function addProvider(
     protocol: "chat" | "responses"
     catalog: CatalogModel[]
     protocolCatalog: ModelProtocolCatalog
+    allowedModelIDs?: Set<string>
   },
 ) {
   const existing = config.provider?.[input.providerID]
@@ -186,7 +190,7 @@ function addProvider(
         baseURL: input.baseURL,
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       },
-      models: mergeModels(discovered, existing?.models),
+      models: mergeModels(discovered, existing?.models, input.allowedModelIDs),
     },
   }
 }
@@ -203,10 +207,12 @@ function resolveModelNpm(
 function mergeModels(
   discovered: Record<string, ModelConfig>,
   existing: ProviderConfig["models"],
+  allowedModelIDs?: Set<string>,
 ): Record<string, ModelConfig> {
   const merged = { ...discovered }
 
   for (const [modelID, model] of Object.entries(existing ?? {})) {
+    if (allowedModelIDs && !allowedModelIDs.has(modelID)) continue
     const discoveredModel = merged[modelID]
     const providerNpm = model.provider?.npm ?? discoveredModel?.provider?.npm
     merged[modelID] = {
