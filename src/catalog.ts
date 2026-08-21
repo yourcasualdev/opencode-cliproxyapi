@@ -131,6 +131,10 @@ export function filterModels(models: CatalogModel[], filter: ModelFilter): Catal
   })
 }
 
+export function hasModelFilter(filter: ModelFilter): boolean {
+  return nonEmpty(filter.include) !== undefined || nonEmpty(filter.exclude) !== undefined
+}
+
 export function globToRegExp(pattern: string): RegExp {
   let source = ""
   for (const char of pattern) {
@@ -139,7 +143,7 @@ export function globToRegExp(pattern: string): RegExp {
     } else if (char === "?") {
       source += "."
     } else {
-      source += escapeRegExp(char)
+      source += escapeRegExpChar(char)
     }
   }
   return new RegExp(`^${source}$`)
@@ -151,8 +155,8 @@ function nonEmpty(values: string[] | undefined): string[] | undefined {
   return trimmed.length > 0 ? trimmed : undefined
 }
 
-function escapeRegExp(char: string): string {
-  return /[$()*+.?[\\\]^{|}-]/.test(char) ? `\\${char}` : char
+function escapeRegExpChar(char: string): string {
+  return /^[\^$\\.*+?()\[\]{}|\/]$/.test(char) ? `\\${char}` : char
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

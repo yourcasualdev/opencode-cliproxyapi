@@ -132,6 +132,12 @@ characters (including `.`) are matched literally.
 models and takes precedence over `includeModels` when both match. Filtering
 happens after discovery, so the provider still talks to CLIProxyAPI normally.
 
+The same filter also applies to entries under `provider.cliproxyapi.models`
+in your own config, including models CLIProxyAPI does not report: entries
+that match the filter are kept (with your customizations applied), while
+entries the filter excludes are hidden from OpenCode. Without a filter,
+existing entries are preserved unchanged.
+
 ```json
 {
   "$schema": "https://opencode.ai/config.json",

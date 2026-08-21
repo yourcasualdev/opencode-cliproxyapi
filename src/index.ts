@@ -3,6 +3,7 @@ import {
   discoverModelProtocols,
   discoverModels,
   filterModels,
+  hasModelFilter,
   normalizeBaseURL,
   type CatalogModel,
   type ModelFilter,
@@ -74,8 +75,8 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           include: options.includeModels,
           exclude: options.excludeModels,
         }
-        const filteredCatalog = filterModels(catalog, modelFilter)
-        const filtering = Boolean(modelFilter.include || modelFilter.exclude)
+        const filtering = hasModelFilter(modelFilter)
+        const filteredCatalog = filtering ? filterModels(catalog, modelFilter) : catalog
         if (filtering && filteredCatalog.length === 0) {
           throw new Error(
             `CLIProxyAPI model filter matched none of the ${catalog.length} discovered models; check includeModels/excludeModels`,
@@ -90,9 +91,7 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           protocol: options.protocol ?? "chat",
           catalog: filteredCatalog,
           protocolCatalog: protocolDiscovery.catalog,
-          allowedModelIDs: filtering
-            ? new Set(filteredCatalog.map((model) => model.id))
-            : undefined,
+          modelFilter: filtering ? modelFilter : undefined,
         })
 
         await client.app.log({
@@ -127,6 +126,7 @@ export {
   discoverModels,
   filterModels,
   globToRegExp,
+  hasModelFilter,
   normalizeBaseURL,
   parseCatalog,
   parseModelProtocolCatalog,
@@ -143,7 +143,7 @@ function addProvider(
     protocol: "chat" | "responses"
     catalog: CatalogModel[]
     protocolCatalog: ModelProtocolCatalog
-    allowedModelIDs?: Set<string>
+    modelFilter?: ModelFilter
   },
 ) {
   const existing = config.provider?.[input.providerID]
@@ -190,7 +190,7 @@ function addProvider(
         baseURL: input.baseURL,
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       },
-      models: mergeModels(discovered, existing?.models, input.allowedModelIDs),
+      models: mergeModels(discovered, existing?.models, input.modelFilter),
     },
   }
 }
@@ -207,12 +207,12 @@ function resolveModelNpm(
 function mergeModels(
   discovered: Record<string, ModelConfig>,
   existing: ProviderConfig["models"],
-  allowedModelIDs?: Set<string>,
+  modelFilter?: ModelFilter,
 ): Record<string, ModelConfig> {
   const merged = { ...discovered }
 
   for (const [modelID, model] of Object.entries(existing ?? {})) {
-    if (allowedModelIDs && !allowedModelIDs.has(modelID)) continue
+    if (modelFilter && filterModels([{ id: modelID }], modelFilter).length === 0) continue
     const discoveredModel = merged[modelID]
     const providerNpm = model.provider?.npm ?? discoveredModel?.provider?.npm
     merged[modelID] = {

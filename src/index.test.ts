@@ -300,6 +300,118 @@ describe("CLIProxyAPIPlugin", () => {
     }
   })
 
+  test("exclude-only filters keep hand-added models that do not match", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({
+        data: [{ id: "claude-sonnet-4-6" }, { id: "gemini-3.1-flash-image" }],
+      })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          excludeModels: ["*-image"],
+        },
+      )
+      const config: Config = {
+        provider: {
+          cliproxyapi: {
+            models: {
+              "my-hand-added-model": { name: "Hand Added" },
+              "gemini-3.1-flash-image": { name: "My Image" },
+            },
+          },
+        },
+      }
+
+      await plugin.config?.(config)
+
+      const models = config.provider?.cliproxyapi?.models ?? {}
+      expect(Object.keys(models).sort()).toEqual(["claude-sonnet-4-6", "my-hand-added-model"])
+      expect(models["my-hand-added-model"]?.name).toBe("Hand Added")
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("include filters keep matching hand-added models and drop non-matching ones", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({ data: [{ id: "claude-sonnet-4-6" }] })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          includeModels: ["claude-*"],
+        },
+      )
+      const config: Config = {
+        provider: {
+          cliproxyapi: {
+            models: {
+              "claude-experimental-preview": { name: "Preview" },
+              "gpt-5.6-terra": { name: "My Terra" },
+            },
+          },
+        },
+      }
+
+      await plugin.config?.(config)
+
+      const models = config.provider?.cliproxyapi?.models ?? {}
+      expect(Object.keys(models).sort()).toEqual(["claude-experimental-preview", "claude-sonnet-4-6"])
+      expect(models["claude-experimental-preview"]?.name).toBe("Preview")
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("filters drop hand-added models that match an exclude pattern", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      Response.json({ data: [{ id: "claude-sonnet-4-6" }] })
+
+    try {
+      const plugin = await CLIProxyAPIPlugin(
+        {
+          client: { app: { log: async () => ({}) } },
+        } as PluginInput,
+        {
+          baseURL: "http://cliproxy.test:8317",
+          apiKey: "secret",
+          excludeModels: ["my-hand-added-*"],
+        },
+      )
+      const config: Config = {
+        provider: {
+          cliproxyapi: {
+            models: {
+              "my-hand-added-model": { name: "Hand Added" },
+            },
+          },
+        },
+      }
+
+      await plugin.config?.(config)
+
+      expect(Object.keys(config.provider?.cliproxyapi?.models ?? {})).toEqual([
+        "claude-sonnet-4-6",
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   test("fails loudly when the filter matches no discovered models", async () => {
     const originalFetch = globalThis.fetch
     globalThis.fetch = async () =>

@@ -4,6 +4,7 @@ import {
   discoverModels,
   filterModels,
   globToRegExp,
+  hasModelFilter,
   normalizeBaseURL,
   parseCatalog,
   parseModelProtocolCatalog,
@@ -157,6 +158,27 @@ describe("globToRegExp", () => {
   test("escapes regex metacharacters literally", () => {
     expect(globToRegExp("a.b+c").test("a.b+c")).toBe(true)
     expect(globToRegExp("a.b+c").test("axbxc")).toBe(false)
+  })
+
+  test("produces unicode-mode-safe sources", () => {
+    for (const pattern of ["a.b+c", "x-y_z", "p(q)r", "s[t]u", "v{w}z", "gpt-5.6-terra"]) {
+      expect(() => new RegExp(globToRegExp(pattern).source, "u")).not.toThrow()
+    }
+  })
+})
+
+describe("hasModelFilter", () => {
+  test("false without patterns or with only blank entries", () => {
+    expect(hasModelFilter({})).toBe(false)
+    expect(hasModelFilter({ include: [], exclude: [] })).toBe(false)
+    expect(hasModelFilter({ include: ["", "  "] })).toBe(false)
+    expect(hasModelFilter({ include: undefined, exclude: ["   "] })).toBe(false)
+  })
+
+  test("true when any pattern survives trimming", () => {
+    expect(hasModelFilter({ include: ["claude-*"] })).toBe(true)
+    expect(hasModelFilter({ exclude: ["*-image"] })).toBe(true)
+    expect(hasModelFilter({ include: ["  "], exclude: ["gpt-*"] })).toBe(true)
   })
 })
 
