@@ -2,8 +2,11 @@ import type { Config, Plugin, PluginModule, PluginOptions } from "@opencode-ai/p
 import {
   discoverModelProtocols,
   discoverModels,
+  filterModels,
+  hasModelFilter,
   normalizeBaseURL,
   type CatalogModel,
+  type ModelFilter,
   type ModelProtocolCatalog,
 } from "./catalog.js"
 
@@ -21,6 +24,8 @@ type ConnectorOptions = {
   protocol?: "chat" | "responses"
   modelMetadataURL?: string | false
   discoveryTimeoutMs?: number
+  includeModels?: string[]
+  excludeModels?: string[]
 }
 
 type ProviderConfig = NonNullable<Config["provider"]>[string]
@@ -66,21 +71,36 @@ export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
           })
         }
 
+        const modelFilter: ModelFilter = {
+          include: options.includeModels,
+          exclude: options.excludeModels,
+        }
+        const filtering = hasModelFilter(modelFilter)
+        const filteredCatalog = filtering ? filterModels(catalog, modelFilter) : catalog
+        if (filtering && filteredCatalog.length === 0) {
+          throw new Error(
+            `CLIProxyAPI model filter matched none of the ${catalog.length} discovered models; check includeModels/excludeModels`,
+          )
+        }
+
         addProvider(config, {
           providerID,
           providerName: options.providerName ?? DEFAULT_PROVIDER_NAME,
           baseURL,
           apiKey,
           protocol: options.protocol ?? "chat",
-          catalog,
+          catalog: filteredCatalog,
           protocolCatalog: protocolDiscovery.catalog,
+          modelFilter: filtering ? modelFilter : undefined,
         })
 
         await client.app.log({
           body: {
             service: "opencode-cliproxyapi",
             level: "info",
-            message: `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}`,
+            message: filtering
+              ? `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}; ${filteredCatalog.length} exposed after filtering`
+              : `Discovered ${catalog.length} CLIProxyAPI models from ${baseURL}`,
           },
         })
       } catch (error) {
@@ -104,11 +124,14 @@ export default {
 export {
   discoverModelProtocols,
   discoverModels,
+  filterModels,
+  globToRegExp,
+  hasModelFilter,
   normalizeBaseURL,
   parseCatalog,
   parseModelProtocolCatalog,
 } from "./catalog.js"
-export type { CatalogModel, ModelProtocolCatalog } from "./catalog.js"
+export type { CatalogModel, ModelFilter, ModelProtocolCatalog } from "./catalog.js"
 
 function addProvider(
   config: Config,
@@ -120,6 +143,7 @@ function addProvider(
     protocol: "chat" | "responses"
     catalog: CatalogModel[]
     protocolCatalog: ModelProtocolCatalog
+    modelFilter?: ModelFilter
   },
 ) {
   const existing = config.provider?.[input.providerID]
@@ -166,7 +190,7 @@ function addProvider(
         baseURL: input.baseURL,
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
       },
-      models: mergeModels(discovered, existing?.models),
+      models: mergeModels(discovered, existing?.models, input.modelFilter),
     },
   }
 }
@@ -183,10 +207,12 @@ function resolveModelNpm(
 function mergeModels(
   discovered: Record<string, ModelConfig>,
   existing: ProviderConfig["models"],
+  modelFilter?: ModelFilter,
 ): Record<string, ModelConfig> {
   const merged = { ...discovered }
 
   for (const [modelID, model] of Object.entries(existing ?? {})) {
+    if (modelFilter && filterModels([{ id: modelID }], modelFilter).length === 0) continue
     const discoveredModel = merged[modelID]
     const providerNpm = model.provider?.npm ?? discoveredModel?.provider?.npm
     merged[modelID] = {
@@ -214,6 +240,8 @@ function readOptions(input?: PluginOptions): ConnectorOptions {
       typeof input.discoveryTimeoutMs === "number" && input.discoveryTimeoutMs > 0
         ? input.discoveryTimeoutMs
         : undefined,
+    includeModels: stringArrayOption(input.includeModels),
+    excludeModels: stringArrayOption(input.excludeModels),
   }
 }
 
@@ -236,6 +264,12 @@ function discoverProtocols(input: {
 
 function stringOption(value: unknown) {
   return typeof value === "string" && value.trim() !== "" ? value : undefined
+}
+
+function stringArrayOption(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+  return items.length > 0 ? items : undefined
 }
 
 function displayName(modelID: string) {

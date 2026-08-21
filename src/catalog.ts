@@ -11,6 +11,11 @@ export type ModelProtocolCatalog = Record<
   }
 >
 
+export type ModelFilter = {
+  include?: string[]
+  exclude?: string[]
+}
+
 type CatalogResponse = {
   data?: unknown
 }
@@ -109,6 +114,49 @@ export async function discoverModelProtocols(input: {
   }
 
   return parseModelProtocolCatalog(await response.json())
+}
+
+export function filterModels(models: CatalogModel[], filter: ModelFilter): CatalogModel[] {
+  const include = nonEmpty(filter.include)
+  const exclude = nonEmpty(filter.exclude)
+  if (!include && !exclude) return models
+
+  const includeRE = include ? include.map(globToRegExp) : []
+  const excludeRE = exclude ? exclude.map(globToRegExp) : []
+
+  return models.filter((model) => {
+    if (include && !includeRE.some((re) => re.test(model.id))) return false
+    if (excludeRE.some((re) => re.test(model.id))) return false
+    return true
+  })
+}
+
+export function hasModelFilter(filter: ModelFilter): boolean {
+  return nonEmpty(filter.include) !== undefined || nonEmpty(filter.exclude) !== undefined
+}
+
+export function globToRegExp(pattern: string): RegExp {
+  let source = ""
+  for (const char of pattern) {
+    if (char === "*") {
+      source += ".*"
+    } else if (char === "?") {
+      source += "."
+    } else {
+      source += escapeRegExpChar(char)
+    }
+  }
+  return new RegExp(`^${source}$`)
+}
+
+function nonEmpty(values: string[] | undefined): string[] | undefined {
+  if (!values || values.length === 0) return undefined
+  const trimmed = values.map((value) => value.trim()).filter((value) => value !== "")
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function escapeRegExpChar(char: string): string {
+  return /^[\^$\\.*+?()\[\]{}|\/]$/.test(char) ? `\\${char}` : char
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
