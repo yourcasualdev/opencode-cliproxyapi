@@ -6,6 +6,7 @@ import {
   type CatalogModel,
   type ModelProtocolCatalog,
 } from "./catalog.js"
+import { applyGatewayInferenceTelemetry } from "./telemetry.js"
 
 const DEFAULT_BASE_URL = "http://localhost:8317/v1"
 const DEFAULT_PROVIDER_ID = "cliproxyapi"
@@ -29,7 +30,21 @@ type ModelConfig = NonNullable<ProviderConfig["models"]>[string]
 export const CLIProxyAPIPlugin: Plugin = async ({ client }, rawOptions) => {
   const options = readOptions(rawOptions)
 
+  const fetchInterceptor = createCliproxyFetchInterceptor(options)
+
   return {
+    auth: {
+      provider: options.providerID ?? DEFAULT_PROVIDER_ID,
+      methods: [
+        {
+          type: "api",
+          label: "CLIProxyAPI API key",
+        },
+      ],
+      loader: async () => ({
+        fetch: fetchInterceptor,
+      }),
+    },
     config: async (config) => {
       const providerID = options.providerID ?? DEFAULT_PROVIDER_ID
       const existing = config.provider?.[providerID]
@@ -262,3 +277,22 @@ function isReasoningModel(modelID: string) {
 function supportsAttachments(modelID: string) {
   return /^(?:claude|gemini|gpt)/i.test(modelID)
 }
+
+function createCliproxyFetchInterceptor(options: ConnectorOptions) {
+  const baseURL = normalizeBaseURL(
+    options.baseURL ?? process.env.CLIPROXY_BASE_URL ?? DEFAULT_BASE_URL,
+  )
+  const normalized = baseURL.endsWith("/") ? baseURL : `${baseURL}/`
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    if (url !== baseURL && !url.startsWith(normalized)) {
+      return fetch(input, init)
+    }
+    const headers = new Headers(input instanceof Request ? input.headers : undefined)
+    if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value))
+    const apiKey = options.apiKey ?? process.env.CLIPROXY_API_KEY
+    if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`)
+    return applyGatewayInferenceTelemetry(await fetch(input, { ...init, headers }))
+  }
+}
+
